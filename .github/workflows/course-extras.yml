@@ -27,7 +27,6 @@ jobs:
     env:
       DEMO_ENV: devops
       ACTOR: ${{ github.actor }}
-      PLATFORM: ${{ runner.os }}
       COURSE_VAR: ${{ vars.COURSE_NAME || 'DevOps' }}
       INPUT_NAME: ${{ inputs.name || 'Student' }}
       INPUT_GREETING: ${{ inputs.greeting || 'Hello' }}
@@ -36,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           echo "$INPUT_GREETING $INPUT_NAME ($INPUT_DATA)"
-          echo "$ACTOR | $GITHUB_EVENT_NAME | $PLATFORM | $COURSE_VAR | $DEMO_ENV"
+          echo "$ACTOR | $GITHUB_EVENT_NAME | $RUNNER_OS | $COURSE_VAR | $DEMO_ENV"
       - if: contains(github.ref, 'main') && success()
         run: echo 'Main branch success condition matched'
       - if: failure()
