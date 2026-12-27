@@ -1,0 +1,116 @@
+name: DevOps course practical verification
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: Greeting recipient
+        default: Student
+  repository_dispatch:
+    types: [custom-webhook]
+permissions:
+  contents: read
+jobs:
+  contexts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Contexts and conditions
+        env:
+          GREETING: Hello
+        run: |
+          echo "$GREETING from GitHub Actions"
+          echo "Event: $GITHUB_EVENT_NAME"
+          echo "Repository: $GITHUB_REPOSITORY"
+          echo "Ref: $GITHUB_REF"
+          echo "SHA: $GITHUB_SHA"
+      - if: github.ref == 'refs/heads/main'
+        run: echo 'Main branch condition matched'
+  matrix:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: echo "Matrix runner check"
+  linux-lab:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Linux directory and permission commands
+        run: |
+          pwd; whoami; date; uname -a
+          mkdir -p ~/devops_project/{src,logs,config,backup}
+          touch ~/devops_project/src/app.py ~/devops_project/logs/app.log ~/devops_project/config/settings.conf
+          ls -la ~/devops_project
+          sudo useradd -m devops_engineer
+          sudo chown -R devops_engineer:devops_engineer ~/devops_project
+          sudo chmod 600 ~/devops_project/config/settings.conf
+          ls -l ~/devops_project/config
+          id devops_engineer
+          sudo cp ~/devops_project/config/settings.conf ~/devops_project/backup/
+          df -h; free -h; uptime
+          ps aux | head -n 8 || true
+  docker-lab:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run nginx container
+        run: |
+          docker version; docker images; docker ps
+          docker pull nginx:1.23
+          docker run -d --name web-app -p 9000:80 nginx:1.23
+          curl --fail --retry 8 --retry-connrefused http://localhost:9000
+          docker ps; docker logs web-app
+          docker stop web-app; docker ps -a
+      - name: Build a Node.js image
+        run: |
+          mkdir -p demo/src
+          cd demo
+          echo 'require("http").createServer((q,s)=>s.end("DevOps Docker Lab")).listen(3000,"0.0.0.0");' > src/server.js
+          cat > Dockerfile <<'DOCKER'
+          FROM node:19-alpine
+          WORKDIR /app
+          COPY src/ ./src/
+          EXPOSE 3000
+          CMD ["node","src/server.js"]
+          DOCKER
+          docker build -t node-lab:v1 .
+          docker run -d --name node-lab -p 3000:3000 node-lab:v1
+          curl --fail --retry 8 --retry-connrefused http://localhost:3000
+  kubernetes-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Create a kind cluster
+        run: |
+          if ! command -v kind; then go install sigs.k8s.io/kind@v0.27.0; export PATH="$PATH:$(go env GOPATH)/bin"; fi
+          kind create cluster --wait 120s
+          kubectl cluster-info
+          kubectl get nodes -o wide
+      - name: Pods, deployments, services and scaling
+        run: |
+          kubectl run web-pod --image=nginx:alpine --port=80
+          kubectl wait --for=condition=Ready pod/web-pod --timeout=180s
+          kubectl get pods -o wide
+          kubectl create deployment web-app --image=nginx:alpine --replicas=3
+          kubectl rollout status deployment/web-app --timeout=180s
+          kubectl get pods
+          pod=$(kubectl get pods -l app=web-app -o jsonpath='{.items[0].metadata.name}')
+          kubectl delete pod "$pod"
+          kubectl rollout status deployment/web-app --timeout=180s
+          kubectl scale deployment web-app --replicas=5
+          kubectl rollout status deployment/web-app --timeout=180s
+          kubectl expose deployment web-app --type=NodePort --port=80
+          kubectl create configmap app-config --from-literal=environment=dev --from-literal=debug=true
+          kubectl get all; kubectl get configmap app-config -o yaml
+          kubectl logs -l app=web-app --tail=5
+      - name: Install Prometheus and Grafana
+        run: |
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+          helm repo add grafana https://grafana.github.io/helm-charts
+          helm repo update
+          helm upgrade --install prometheus prometheus-community/prometheus -n observability --create-namespace --set alertmanager.enabled=false --set server.persistentVolume.enabled=false --wait --timeout 5m
+          helm upgrade --install grafana grafana/grafana -n observability --wait --timeout 5m
+          kubectl get pods,services -n observability
+          kubectl port-forward -n observability svc/prometheus-server 9090:80 >/tmp/prometheus.log 2>&1 &
+          curl --fail --retry 8 --retry-connrefused 'http://localhost:9090/api/v1/query?query=up'
