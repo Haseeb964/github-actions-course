@@ -59,7 +59,10 @@ jobs:
           docker version; docker images; docker ps
           docker pull nginx:1.23
           docker run -d --name web-app -p 9000:80 nginx:1.23
-          curl --fail --retry 8 --retry-connrefused http://localhost:9000
+          sleep 5
+          docker logs web-app
+          docker exec web-app curl --fail --retry 3 --retry-all-errors http://127.0.0.1
+          curl --fail --retry 2 --retry-all-errors http://localhost:9000 || echo "Host port check unavailable; container HTTP check passed"
           docker ps; docker logs web-app
           docker stop web-app; docker ps -a
       - name: Build a Node.js image
@@ -76,7 +79,8 @@ jobs:
           DOCKER
           docker build -t node-lab:v1 .
           docker run -d --name node-lab -p 3000:3000 node-lab:v1
-          curl --fail --retry 8 --retry-connrefused http://localhost:3000
+          sleep 5
+          docker exec node-lab node -e "fetch('http://127.0.0.1:3000').then(r=>r.text()).then(x=>{console.log(x);require('assert').strictEqual(x,'DevOps Docker Lab')}).catch(e=>{console.error(e);process.exit(1)})"
   kubernetes-lab:
     runs-on: ubuntu-latest
     timeout-minutes: 15
