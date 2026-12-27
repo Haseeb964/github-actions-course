@@ -1,0 +1,84 @@
+name: Course triggers, data and optimization
+on:
+  push:
+    branches: [main, dev]
+    paths: ['.github/workflows/course-extras.yml']
+  pull_request:
+    branches: [main, dev]
+    paths: ['.github/workflows/course-extras.yml']
+  workflow_dispatch:
+    inputs:
+      name:
+        description: Name
+        default: Student
+      greeting:
+        description: Greeting
+        default: Hello
+      data:
+        description: Non-sensitive demo data
+        default: DevOps
+  repository_dispatch:
+    types: [custom-webhook]
+permissions:
+  contents: read
+jobs:
+  data-contexts:
+    runs-on: ubuntu-latest
+    env:
+      DEMO_ENV: devops
+      ACTOR: ${{ github.actor }}
+      PLATFORM: ${{ runner.os }}
+      COURSE_VAR: ${{ vars.COURSE_NAME || 'DevOps' }}
+      INPUT_NAME: ${{ inputs.name || 'Student' }}
+      INPUT_GREETING: ${{ inputs.greeting || 'Hello' }}
+      INPUT_DATA: ${{ inputs.data || 'DevOps' }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo "$INPUT_GREETING $INPUT_NAME ($INPUT_DATA)"
+          echo "$ACTOR | $GITHUB_EVENT_NAME | $PLATFORM | $COURSE_VAR | $DEMO_ENV"
+      - if: contains(github.ref, 'main') && success()
+        run: echo 'Main branch success condition matched'
+      - if: failure()
+        run: echo 'Previous step failed'
+      - if: always()
+        run: echo 'Always runs'
+      - name: Authenticate API without disclosing secret
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh api "repos/$GITHUB_REPOSITORY" --jq .full_name
+      - name: Invoke compiled custom action
+        uses: Haseeb964/devops-greeting-action@v1.0.0
+        with:
+          name: DevOps Student
+  runtime-matrix:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node --version
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-lab-${{ runner.os }}-${{ matrix.node }}-v1
+      - run: npm install --no-save lodash
+  redis-integration:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd 'redis-cli ping' --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - name: Test Redis service
+        run: |
+          docker ps
+          cid=$(docker ps --filter ancestor=redis:7-alpine --format '{{.ID}}' | head -n1)
+          test -n "$cid"
+          docker exec "$cid" redis-cli SET course devops
+          test "$(docker exec "$cid" redis-cli GET course)" = devops
+          docker exec "$cid" redis-cli GET course
